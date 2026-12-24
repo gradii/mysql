@@ -48,7 +48,12 @@ func (r *Mysql) Grammar() contractsdriver.Grammar {
 		endpoint = writers[0]
 	}
 	grammar := NewSchemaGrammar(endpoint.Database, endpoint.Prefix, "", dialectName(endpoint.Driver))
-	grammar.SetTableDefaults(endpoint.Charset, r.config.Config().GetString("database.connections."+r.config.Connection()+".collation"))
+	connPrefix := "database.connections." + r.config.Connection() + "."
+	grammar.SetTableDefaults(
+		endpoint.Charset,
+		r.config.Config().GetString(connPrefix+"collation"),
+		r.config.Config().GetString(connPrefix+"engine"),
+	)
 	r.mu.RLock()
 	resolver := r.serverVersion
 	r.mu.RUnlock()

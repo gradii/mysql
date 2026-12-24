@@ -75,6 +75,8 @@ func (r *SchemaGrammar) schemaColumnType(column driver.ColumnDefinition) (string
 		return "vector", nil
 	case "computed":
 		return "", errors.SchemaComputedRequiresType
+	case "uuid":
+		return r.uuidColumnType()
 	case "geometry", "geography":
 		subtype := strings.ToLower(options.Subtype)
 		if !slices.Contains([]string{"point", "linestring", "polygon", "geometrycollection", "multipoint", "multilinestring", "multipolygon"}, subtype) {
@@ -149,6 +151,9 @@ func (r *SchemaGrammar) CompileSchemaCommand(blueprint driver.Blueprint, command
 		}
 		if options.Collation == "" {
 			options.Collation = r.collation
+		}
+		if options.Engine == "" {
+			options.Engine = r.engine
 		}
 		columns := make([]string, 0, len(options.Columns))
 		for _, column := range options.Columns {

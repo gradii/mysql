@@ -28,6 +28,7 @@ type SchemaGrammar struct {
 	version           string
 	charset           string
 	collation         string
+	engine            string
 	versionResolver   func() (string, error)
 	wrap              *schema.Wrap
 }
@@ -696,7 +697,31 @@ func (r *SchemaGrammar) TypeTinyText(_ driver.ColumnDefinition) string {
 }
 
 func (r *SchemaGrammar) TypeUuid(_ driver.ColumnDefinition) string {
-	return "char(36)"
+	kind, err := r.uuidColumnType()
+	if err != nil {
+		return "char(36)"
+	}
+	return kind
+}
+
+func (r *SchemaGrammar) uuidColumnType() (string, error) {
+	version, err := r.serverVersion()
+	if err != nil {
+		return "", err
+	}
+	if !r.isMariaDB(version) {
+		return "char(36)", nil
+	}
+	if version != "" {
+		v, parseErr := schemaVersion(version)
+		if parseErr != nil {
+			return "", parseErr
+		}
+		if v.LessThan(semver.New(10, 7, 0, "", "")) {
+			return "char(36)", nil
+		}
+	}
+	return "uuid", nil
 }
 
 func (r *SchemaGrammar) addModifiers(sql string, blueprint driver.Blueprint, column driver.ColumnDefinition) string {
@@ -854,7 +879,10 @@ func legacyRaw(sql string, bindings ...any) any {
 }
 
 // SetTableDefaults supplies connection defaults; explicit blueprint options win.
-func (r *SchemaGrammar) SetTableDefaults(charset, collation string) {
+func (r *SchemaGrammar) SetTableDefaults(charset, collation string, engine ...string) {
 	r.charset = charset
 	r.collation = collation
+	if len(engine) > 0 {
+		r.engine = engine[0]
+	}
 }

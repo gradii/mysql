@@ -794,6 +794,8 @@ func (s *GrammarSuite) TestTypeUuid() {
 	mockColumn := mocksdriver.NewColumnDefinition(s.T())
 
 	s.Equal("char(36)", s.grammar.TypeUuid(mockColumn))
+	s.Equal("uuid", NewSchemaGrammar("db", "", "10.7.0-MariaDB", "mariadb").TypeUuid(mockColumn))
+	s.Equal("char(36)", NewSchemaGrammar("db", "", "10.6.16-MariaDB", "mariadb").TypeUuid(mockColumn))
 }
 
 func TestGetCommandByName(t *testing.T) {
