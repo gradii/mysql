@@ -8,7 +8,7 @@ require (
 	github.com/Masterminds/semver/v3 v3.5.0
 	github.com/Masterminds/squirrel v1.5.4
 	github.com/go-sql-driver/mysql v1.9.3
-	github.com/gradii/framework v1.21.0-beta.2
+	github.com/gradii/framework v1.21.0-beta.3
 	github.com/spf13/cast v1.10.0
 	github.com/stretchr/testify v1.12.1
 )
