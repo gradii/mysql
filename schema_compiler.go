@@ -56,7 +56,15 @@ func (r *SchemaGrammar) schemaColumnType(column driver.ColumnDefinition) (string
 			name = "binary"
 		}
 		return fmt.Sprintf("%s(%d)", name, column.GetLength()), nil
+	case "date":
+		if err := r.applyUseCurrentExpression(column, "(CURDATE())"); err != nil {
+			return "", err
+		}
+		return "date", nil
 	case "year":
+		if err := r.applyUseCurrentExpression(column, "(YEAR(CURDATE()))"); err != nil {
+			return "", err
+		}
 		return "year", nil
 	case "ipAddress":
 		return "varchar(45)", nil

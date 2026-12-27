@@ -101,6 +101,7 @@ func (s *GrammarSuite) TestCompileCreate() {
 	mockColumn1.EXPECT().GetDefault().Return(nil).Once()
 	// postgres.go::ModifyIncrement
 	mockBlueprint.EXPECT().HasCommand("primary").Return(false).Once()
+	mockColumn1.EXPECT().IsChange().Return(false).Once()
 	mockColumn1.EXPECT().GetType().Return("integer").Once()
 	// postgres.go::ModifyNullable
 	mockColumn1.EXPECT().GetNullable().Return(false).Once()
@@ -606,6 +607,7 @@ func (s *GrammarSuite) TestGetColumns() {
 	mockColumn1.EXPECT().GetNullable().Return(false).Once()
 	mockColumn1.EXPECT().GetOnUpdate().Return(nil).Once()
 	mockColumn1.EXPECT().GetAutoIncrement().Return(true).Once()
+	mockColumn1.EXPECT().IsChange().Return(false).Once()
 	mockColumn1.EXPECT().GetComment().Return("id").Once()
 	mockColumn1.EXPECT().GetUnsigned().Return(true).Once()
 	mockColumn1.EXPECT().GetAfter().Return("").Once()
@@ -682,10 +684,27 @@ func (s *GrammarSuite) TestModifyIncrement() {
 
 	mockColumn := mocksdriver.NewColumnDefinition(s.T())
 	mockBlueprint.EXPECT().HasCommand("primary").Return(false).Once()
+	mockColumn.EXPECT().IsChange().Return(false).Once()
 	mockColumn.EXPECT().GetType().Return("bigInteger").Once()
 	mockColumn.EXPECT().GetAutoIncrement().Return(true).Once()
 
 	s.Equal(" auto_increment primary key", s.grammar.ModifyIncrement(mockBlueprint, mockColumn))
+
+	mockChangeColumn := mocksdriver.NewColumnDefinition(s.T())
+	mockBlueprint.EXPECT().HasCommand("primary").Return(false).Once()
+	mockChangeColumn.EXPECT().IsChange().Return(true).Once()
+	mockChangeColumn.EXPECT().GetType().Return("bigInteger").Once()
+	mockChangeColumn.EXPECT().GetAutoIncrement().Return(true).Once()
+
+	s.Equal(" auto_increment", s.grammar.ModifyIncrement(mockBlueprint, mockChangeColumn))
+
+	mockPrimaryBlueprint := mocksdriver.NewBlueprint(s.T())
+	mockPrimaryColumn := mocksdriver.NewColumnDefinition(s.T())
+	mockPrimaryBlueprint.EXPECT().HasCommand("primary").Return(true).Once()
+	mockPrimaryColumn.EXPECT().GetType().Return("bigInteger").Once()
+	mockPrimaryColumn.EXPECT().GetAutoIncrement().Return(true).Once()
+
+	s.Equal(" auto_increment", s.grammar.ModifyIncrement(mockPrimaryBlueprint, mockPrimaryColumn))
 }
 
 func (s *GrammarSuite) TestModifyOnUpdate() {

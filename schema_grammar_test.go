@@ -141,3 +141,69 @@ func TestSchemaGrammarDefaultsAndLiteralEscaping(t *testing.T) {
 	require.NoError(t, err)
 	require.Contains(t, sql[0], "default character set `utf8mb4` collate 'utf8mb4_unicode_ci'")
 }
+
+func TestSchemaGrammarChangeAutoIncrementOmitsPrimaryKey(t *testing.T) {
+	grammar := NewSchemaGrammar("db", "p_", "8.0.34", "mysql")
+	blueprint := schema.NewBlueprint(nil, "p_", "users")
+	blueprint.BigIncrements("id").Change()
+	blueprint.Increments("legacy_id")
+	statements, err := blueprint.ToSql(grammar)
+	require.NoError(t, err)
+	require.Equal(t, []string{
+		"alter table `p_users` modify `id` bigint unsigned not null auto_increment",
+		"alter table `p_users` add `legacy_id` int unsigned not null auto_increment primary key",
+	}, statements)
+
+	changeBp := schema.NewBlueprint(nil, "p_", "users")
+	col := changeBp.BigIncrements("id").Change()
+	require.Equal(t, []string{
+		"alter table `p_users` modify `id` bigint unsigned not null auto_increment",
+	}, grammar.CompileChange(changeBp, &driver.Command{Column: col}))
+}
+
+func TestSchemaGrammarDateAndYearUseCurrent(t *testing.T) {
+	for _, test := range []struct {
+		name, driverName, version string
+		supported                 bool
+	}{
+		{"mysql_8_0_34", "mysql", "8.0.34", true},
+		{"mysql_8_0_13", "mysql", "8.0.13", true},
+		{"mysql_empty_version", "mysql", "", true},
+		{"mysql_8_0_12", "mysql", "8.0.12", false},
+		{"mysql_5_7_44", "mysql", "5.7.44", false},
+		{"mariadb_driver", "mariadb", "10.3.39-MariaDB", true},
+		{"mariadb_via_mysql_driver", "mysql", "5.5.5-10.11.6-MariaDB", true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			grammar := NewSchemaGrammar("db", "", test.version, test.driverName)
+			blueprint := schema.NewBlueprint(nil, "", "events")
+			blueprint.Create()
+			blueprint.Date("event_date").UseCurrent()
+			blueprint.Year("event_year").UseCurrent()
+			sql, err := blueprint.ToSql(grammar)
+			require.NoError(t, err)
+			if test.supported {
+				require.Equal(t, []string{
+					"create table `events` (`event_date` date not null default (CURDATE()), `event_year` year not null default (YEAR(CURDATE())))",
+				}, sql)
+			} else {
+				require.Equal(t, []string{
+					"create table `events` (`event_date` date not null, `event_year` year not null)",
+				}, sql)
+			}
+		})
+	}
+
+	grammar := NewSchemaGrammar("db", "", "", "mysql")
+	grammar.SetVersionResolver(func() (string, error) { return "", frameworkerrors.DatabaseConnectionIsNil })
+	for _, fn := range []func(*schema.Blueprint){
+		func(b *schema.Blueprint) { b.Date("d").UseCurrent() },
+		func(b *schema.Blueprint) { b.Year("y").UseCurrent() },
+	} {
+		blueprint := schema.NewBlueprint(nil, "", "events")
+		blueprint.Create()
+		fn(blueprint)
+		_, err := blueprint.ToSql(grammar)
+		require.ErrorIs(t, err, frameworkerrors.DatabaseConnectionIsNil)
+	}
+}

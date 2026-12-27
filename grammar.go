@@ -512,7 +512,7 @@ func (r *SchemaGrammar) ModifyFirst(_ driver.Blueprint, column driver.ColumnDefi
 
 func (r *SchemaGrammar) ModifyIncrement(blueprint driver.Blueprint, column driver.ColumnDefinition) string {
 	if slices.Contains(r.serials, column.GetType()) && column.GetAutoIncrement() {
-		if blueprint.HasCommand("primary") {
+		if blueprint.HasCommand("primary") || column.IsChange() {
 			return " auto_increment"
 		}
 		return " auto_increment primary key"
@@ -557,7 +557,9 @@ func (r *SchemaGrammar) TypeChar(column driver.ColumnDefinition) string {
 	return fmt.Sprintf("char(%d)", column.GetLength())
 }
 
-func (r *SchemaGrammar) TypeDate(_ driver.ColumnDefinition) string {
+func (r *SchemaGrammar) TypeDate(column driver.ColumnDefinition) string {
+	_ = r.applyUseCurrentExpression(column, "(CURDATE())")
+
 	return "date"
 }
 
@@ -702,6 +704,33 @@ func (r *SchemaGrammar) TypeUuid(_ driver.ColumnDefinition) string {
 		return "char(36)"
 	}
 	return kind
+}
+
+func (r *SchemaGrammar) TypeYear(column driver.ColumnDefinition) string {
+	_ = r.applyUseCurrentExpression(column, "(YEAR(CURDATE()))")
+
+	return "year"
+}
+
+func (r *SchemaGrammar) applyUseCurrentExpression(column driver.ColumnDefinition, expression string) error {
+	if !column.GetUseCurrent() {
+		return nil
+	}
+	version, err := r.serverVersion()
+	if err != nil {
+		return err
+	}
+	if !r.isMariaDB(version) && version != "" {
+		v, parseErr := schemaVersion(version)
+		if parseErr != nil {
+			return parseErr
+		}
+		if v.LessThan(semver.New(8, 0, 13, "", "")) {
+			return nil
+		}
+	}
+	column.Default(schema.Expression(expression))
+	return nil
 }
 
 func (r *SchemaGrammar) uuidColumnType() (string, error) {

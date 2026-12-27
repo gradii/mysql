@@ -3,11 +3,19 @@ package mysql
 import (
 	"encoding/json"
 	"fmt"
+	"math"
+	"regexp"
 	"strconv"
 	"strings"
 
 	"github.com/gradii/framework/database/query/core"
 	"github.com/gradii/framework/database/query/grammars"
+	"github.com/gradii/framework/errors"
+)
+
+var (
+	validMySQLIndexName  = regexp.MustCompile(`^[a-zA-Z0-9_$]+$`)
+	validMySQLRandomSeed = regexp.MustCompile(`^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$`)
 )
 
 // QueryGrammar mirrors Illuminate\Database\Query\Grammars\MySqlGrammar. Only the methods whose SQL
@@ -181,6 +189,13 @@ func (g *QueryGrammar) WhereFullText(b core.Query, where core.Where) string {
 
 // CompileIndexHint mirrors MySqlGrammar::compileIndexHint().
 func (g *QueryGrammar) CompileIndexHint(b core.Query, hint *core.IndexHint) string {
+	for _, part := range strings.Split(hint.Index, ",") {
+		if !validMySQLIndexName.MatchString(strings.TrimSpace(part)) {
+			b.SetError(errors.QueryIndexNameInvalid)
+			return ""
+		}
+	}
+
 	switch hint.Type {
 	case "hint":
 		return "use index (" + hint.Index + ")"
@@ -353,8 +368,84 @@ func (g *QueryGrammar) CompileLock(b core.Query, value any) string {
 	return "lock in share mode"
 }
 
+// CompileOrders rejects invalid empty raw orders (such as a non-numeric random seed) before emitting SQL.
+func (g *QueryGrammar) CompileOrders(b core.Query, orders []core.Order) string {
+	for _, order := range orders {
+		if order.Type == core.OrderRawType && core.GetValueString(order.SQL) == "" {
+			if b.Error() == nil {
+				b.SetError(errors.QueryRandomSeedNonNumeric)
+			}
+			return ""
+		}
+	}
+
+	return g.BaseGrammar.CompileOrders(b, orders)
+}
+
 // CompileRandom mirrors MySqlGrammar::compileRandom().
-func (g *QueryGrammar) CompileRandom(seed any) string { return "RAND(" + core.AsString(seed) + ")" }
+func (g *QueryGrammar) CompileRandom(seed any) string {
+	if seed == nil || seed == "" {
+		return "RAND()"
+	}
+	if parsed, ok := parseRandomSeed(seed); ok {
+		return "RAND(" + parsed + ")"
+	}
+	return ""
+}
+
+func parseRandomSeed(seed any) (string, bool) {
+	switch v := seed.(type) {
+	case int:
+		return strconv.Itoa(v), true
+	case int8:
+		return strconv.FormatInt(int64(v), 10), true
+	case int16:
+		return strconv.FormatInt(int64(v), 10), true
+	case int32:
+		return strconv.FormatInt(int64(v), 10), true
+	case int64:
+		return strconv.FormatInt(v, 10), true
+	case uint:
+		return strconv.FormatUint(uint64(v), 10), true
+	case uint8:
+		return strconv.FormatUint(uint64(v), 10), true
+	case uint16:
+		return strconv.FormatUint(uint64(v), 10), true
+	case uint32:
+		return strconv.FormatUint(uint64(v), 10), true
+	case uint64:
+		return strconv.FormatUint(v, 10), true
+	case float32:
+		if math.IsNaN(float64(v)) || math.IsInf(float64(v), 0) {
+			return "", false
+		}
+		return strconv.FormatInt(int64(v), 10), true
+	case float64:
+		if math.IsNaN(v) || math.IsInf(v, 0) {
+			return "", false
+		}
+		return strconv.FormatInt(int64(v), 10), true
+	case json.Number:
+		return parseRandomSeed(string(v))
+	case string:
+		trimmed := strings.TrimSpace(v)
+		if !validMySQLRandomSeed.MatchString(trimmed) {
+			return "", false
+		}
+		if n, err := strconv.ParseInt(trimmed, 10, 64); err == nil {
+			return strconv.FormatInt(n, 10), true
+		}
+		if u, err := strconv.ParseUint(trimmed, 10, 64); err == nil {
+			return strconv.FormatUint(u, 10), true
+		}
+		if f, err := strconv.ParseFloat(trimmed, 64); err == nil && !math.IsNaN(f) && !math.IsInf(f, 0) {
+			return strconv.FormatInt(int64(f), 10), true
+		}
+		return "", false
+	default:
+		return "", false
+	}
+}
 
 // CompileJsonValueCast mirrors MySqlGrammar::compileJsonValueCast().
 func (g *QueryGrammar) CompileJsonValueCast(value string) string {
