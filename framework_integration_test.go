@@ -50,7 +50,7 @@ func TestFrameworkIntegration(t *testing.T) {
 	config.Add("database.pool", map[string]any{"max_open_conns": 1, "max_idle_conns": 1})
 	config.Add("database.connections."+name, map[string]any{
 		"driver": "mysql", "dsn": parsed.FormatDSN(), "database": parsed.DBName,
-		"charset": "utf8mb4", "collation": "utf8mb4_unicode_ci", "prefix": prefix, "loc": "UTC",
+		"charset": "utf8mb4", "collation": "utf8mb4_unicode_ci", "prefix": prefix, "timezone": "UTC",
 		"via": func() (contractsdriver.Driver, error) { return NewMysql(config, nil, nil, name), nil },
 	})
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)

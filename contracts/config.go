@@ -31,7 +31,7 @@ type Config struct {
 	Username  string
 	Password  string
 	Charset   string
-	Loc       string
+	Timezone  string
 }
 
 // FullConfig contains the resolved endpoint and its connection identity.

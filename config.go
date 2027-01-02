@@ -1,6 +1,7 @@
 package mysql
 
 import (
+	"cmp"
 	"database/sql/driver"
 
 	"github.com/gradii/framework/contracts/config"
@@ -68,14 +69,11 @@ func (r *Config) fillDefault(configs []contracts.Config) []contracts.FullConfig 
 		if endpoint.Charset == "" {
 			endpoint.Charset = r.config.GetString(path + "charset")
 		}
-		if endpoint.Loc == "" {
-			endpoint.Loc = r.config.GetString(path + "loc")
-			if endpoint.Loc == "" {
-				endpoint.Loc = r.config.GetString("app.timezone", "UTC")
-			}
-			if endpoint.Loc == "" {
-				endpoint.Loc = "UTC"
-			}
+		if endpoint.Timezone == "" {
+			endpoint.Timezone = r.config.GetString(path + "timezone")
+		}
+		if endpoint.Timezone == "" {
+			endpoint.Timezone = cmp.Or(r.config.GetString("app.timezone", "UTC"), "UTC")
 		}
 		fullConfigs = append(fullConfigs, contracts.FullConfig{
 			Config: endpoint, Connection: r.connection,

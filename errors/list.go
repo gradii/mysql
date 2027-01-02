@@ -7,5 +7,6 @@ var (
 	ServiceProviderNotRegistered = frameworkerrors.New("please register the MySQL service provider")
 	ConnectionNotSet             = frameworkerrors.New("MySQL connection name is required")
 	InvalidPort                  = frameworkerrors.New("invalid MySQL port: %d")
+	InvalidTimezone              = frameworkerrors.New("invalid MySQL time zone: %s")
 	SchemaColumnNotFound         = frameworkerrors.New("Column %s does not exist")
 )

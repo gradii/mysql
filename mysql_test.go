@@ -72,9 +72,23 @@ func TestConnectorDefaultsAndValidation(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "localhost:3306", config.Addr)
 	require.Same(t, time.UTC, config.Loc)
+
+	for _, utcName := range []string{"", "UTC", "utc"} {
+		conn, err := NewConnector(database.Config{Host: "localhost", Timezone: utcName})
+		require.NoError(t, err)
+		require.Equal(t, "+00:00", conn.(*sessionConnector).Timezone())
+	}
+
+	offsetConn, err := NewConnector(database.Config{Host: "localhost", Timezone: "+05:30"})
+	require.NoError(t, err)
+	require.Equal(t, "+05:30", offsetConn.(*sessionConnector).Timezone())
+
 	for _, endpoint := range []database.Config{
 		{}, {Host: "localhost", Port: -1}, {Host: "localhost", Port: 65536},
-		{Host: "localhost", Timezone: "not/a/timezone"}, {Dsn: "malformed-dsn"},
+		{Host: "localhost", Timezone: "not/a/timezone"},
+		{Host: "localhost", Timezone: "Local"},
+		{Host: "localhost", Timezone: "+15:00"},
+		{Dsn: "malformed-dsn"},
 	} {
 		connector, err := NewConnector(endpoint)
 		require.Error(t, err)
@@ -90,10 +104,36 @@ func TestConnectorDefaultsAndValidation(t *testing.T) {
 	require.Same(t, custom, connector)
 }
 
+func TestSessionConnectorResolvesTimezoneOnce(t *testing.T) {
+	t.Run("named or offset session timezone", func(t *testing.T) {
+		inner := &timezoneStubConnector{zone: "+08:00", offsetSeconds: 8 * 3600}
+		connector := &sessionConnector{Connector: inner, timezone: "Asia/Shanghai"}
+		require.Equal(t, "Asia/Shanghai", connector.Timezone())
+
+		for range 3 {
+			conn, err := connector.Connect(context.Background())
+			require.NoError(t, err)
+			require.NoError(t, conn.Close())
+		}
+		require.Equal(t, "+08:00", connector.Timezone())
+		require.Equal(t, int64(1), inner.queries.Load())
+	})
+
+	t.Run("SYSTEM session timezone formats server offset", func(t *testing.T) {
+		inner := &timezoneStubConnector{zone: "SYSTEM", offsetSeconds: -14400}
+		connector := &sessionConnector{Connector: inner}
+		conn, err := connector.Connect(context.Background())
+		require.NoError(t, err)
+		require.NoError(t, conn.Close())
+		require.Equal(t, "-04:00", connector.Timezone())
+		require.Equal(t, int64(1), inner.queries.Load())
+	})
+}
+
 func TestPoolPreservesCharsetTimezoneWithoutValidating(t *testing.T) {
 	mysql := NewMysql(configValues{values: map[string]any{
 		"database.connections.mysql.charset":       "utf8mb4",
-		"database.connections.mysql.loc":           "invalid/location",
+		"database.connections.mysql.timezone":      "invalid/location",
 		"database.connections.mysql.prefix":        "tenant_",
 		"database.connections.mysql.dsn":           "malformed-dsn",
 		"database.connections.mysql.singular":      true,
@@ -159,7 +199,7 @@ func testManagedServerVersion(t *testing.T, timezone string) {
 		"database.connections." + name + ".username": "goravel",
 		"database.connections." + name + ".password": "Framework!123",
 		"database.connections." + name + ".charset":  "utf8mb4",
-		"database.connections." + name + ".loc":      timezone,
+		"database.connections." + name + ".timezone": timezone,
 	}}}
 	mysql := NewMysql(configuration, nil, nil, name)
 	pool := mysql.Pool()
@@ -263,5 +303,42 @@ func (r *versionTestRows) Next(values []driver.Value) error {
 		return io.EOF
 	}
 	values[0], r.done = r.version, true
+	return nil
+}
+
+type timezoneStubConnector struct {
+	zone          string
+	offsetSeconds int64
+	queries       atomic.Int64
+}
+
+func (c *timezoneStubConnector) Connect(context.Context) (driver.Conn, error) {
+	return &timezoneStubConn{server: c}, nil
+}
+func (*timezoneStubConnector) Driver() driver.Driver { return &native.MySQLDriver{} }
+
+type timezoneStubConn struct{ server *timezoneStubConnector }
+
+func (*timezoneStubConn) Prepare(string) (driver.Stmt, error) { return nil, driver.ErrSkip }
+func (*timezoneStubConn) Close() error                        { return nil }
+func (*timezoneStubConn) Begin() (driver.Tx, error)           { return nil, driver.ErrSkip }
+func (c *timezoneStubConn) QueryContext(_ context.Context, _ string, _ []driver.NamedValue) (driver.Rows, error) {
+	c.server.queries.Add(1)
+	return &timezoneStubRows{zone: c.server.zone, offset: c.server.offsetSeconds}, nil
+}
+
+type timezoneStubRows struct {
+	zone   string
+	offset int64
+	done   bool
+}
+
+func (*timezoneStubRows) Columns() []string { return []string{"time_zone", "offset"} }
+func (*timezoneStubRows) Close() error      { return nil }
+func (r *timezoneStubRows) Next(values []driver.Value) error {
+	if r.done {
+		return io.EOF
+	}
+	values[0], values[1], r.done = r.zone, r.offset, true
 	return nil
 }

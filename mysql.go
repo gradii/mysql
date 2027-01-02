@@ -87,7 +87,7 @@ func (r *Mysql) fullConfigsToConfigs(fullConfigs []contracts.FullConfig) []datab
 			Dsn: endpoint.Dsn, Database: endpoint.Database, Driver: dialectName(endpoint.Driver),
 			Host: endpoint.Host, Password: endpoint.Password, Port: endpoint.Port,
 			Prefix: endpoint.Prefix, Username: endpoint.Username,
-			Charset: endpoint.Charset, Timezone: endpoint.Loc,
+				Charset: endpoint.Charset, Timezone: endpoint.Timezone,
 		}
 	}
 	return configs

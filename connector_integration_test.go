@@ -45,9 +45,15 @@ func TestConnectorIntegrationCharsetAndTimezone(t *testing.T) {
 			connection, err := pool.Conn(ctx)
 			require.NoError(t, err)
 			defer func() { require.NoError(t, connection.Close()) }()
-			var charset, version string
-			require.NoError(t, connection.QueryRowContext(ctx, "select @@character_set_connection").Scan(&charset))
+			var charset, version, zone string
+			require.NoError(t, connection.QueryRowContext(ctx, "select @@character_set_connection, @@session.time_zone").Scan(&charset, &zone))
 			require.Equal(t, "utf8mb4", charset)
+			require.Equal(t, zone, connector.(*sessionConnector).Timezone())
+			if timezone == "UTC" {
+				require.Equal(t, "+00:00", zone)
+			} else {
+				require.Contains(t, []string{"Asia/Shanghai", "+08:00"}, zone)
+			}
 			require.NoError(t, connection.QueryRowContext(ctx, NewDialect().ServerVersionSQL()).Scan(&version))
 			require.NotEmpty(t, version)
 			_, err = connection.ExecContext(ctx, "create temporary table gradii_connector_times (occurred_at datetime(6), label varchar(100)) character set utf8mb4")
@@ -86,6 +92,7 @@ func TestConnectorIntegrationCharsetAndTimezone(t *testing.T) {
 		require.NoError(t, pool.QueryRowContext(ctx, "select @@character_set_connection, @@time_zone, cast('2024-02-03 04:05:06' as datetime)").Scan(&charset, &timezone, &parsed))
 		require.Equal(t, "latin1", charset)
 		require.Equal(t, "+02:00", timezone)
+		require.Equal(t, timezone, connector.(*sessionConnector).Timezone())
 		require.Equal(t, "UTC", parsed.Location().String())
 	})
 }

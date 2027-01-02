@@ -21,7 +21,7 @@ import (
     "username": "application",
     "password": "",
     "charset": "utf8mb4",
-    "loc": "UTC",
+    "timezone": "UTC",
     "prefix": "",
     "via": func() (driver.Driver, error) {
         return mysqlfacades.Mysql("mysql")
@@ -39,10 +39,11 @@ DSN wins over individual connection fields and preserves native TLS, session and
 other options. Generated connections enable `parseTime` and `multiStatements`.
 Connector validation occurs when the framework opens the endpoint, not in `Pool()`.
 
-`loc` falls back to `app.timezone`, then UTC. It controls Go time parsing and
-representation, independently of MySQL's session `time_zone`; set session options
-through the native DSN when needed. Connection `charset` is retained independently
-of schema table/column charset and collation.
+For host-based connections, `timezone` falls back to `app.timezone`, then UTC. Each
+connection sets and checks MySQL's `time_zone` to match Go's location. Use an offset such as
+`+08:00` or an IANA name such as `Asia/Shanghai` (named zones require MySQL time zone
+tables). Database reads use the effective session zone to parse timestamp text that
+omits an offset.
 
 Model table and column mappings must be explicit. `prefix` remains supported;
 `singular`, `name_replacer` and `no_lower_case` are removed. See

@@ -54,12 +54,12 @@ func TestConfigEndpointInheritance(t *testing.T) {
 		"database.connections.primary.username": "user",
 		"database.connections.primary.password": "password",
 		"database.connections.primary.charset":  "utf8mb4",
-		"database.connections.primary.loc":      "Asia/Shanghai",
+		"database.connections.primary.timezone": "Asia/Shanghai",
 		"database.connections.primary.prefix":   "app_",
 		"database.connections.primary.driver":   "mariadb",
 		"database.connections.primary.read": []contracts.Config{
 			{Host: "replica.internal"},
-			{Dsn: "reader:pass@tcp(second:3306)/read_db", Charset: "latin1", Loc: "UTC"},
+			{Dsn: "reader:pass@tcp(second:3306)/read_db", Charset: "latin1", Timezone: "UTC"},
 		},
 	}}
 	config := NewConfig(configuration, "primary")
@@ -69,7 +69,7 @@ func TestConfigEndpointInheritance(t *testing.T) {
 	require.Equal(t, "primary", config.Connection())
 	require.Equal(t, configuration, config.Config())
 	require.Equal(t, contracts.FullConfig{
-		Config:     contracts.Config{Host: "writer.internal", Port: 3307, Database: "application", Username: "user", Password: "password", Charset: "utf8mb4", Loc: "Asia/Shanghai"},
+		Config:     contracts.Config{Host: "writer.internal", Port: 3307, Database: "application", Username: "user", Password: "password", Charset: "utf8mb4", Timezone: "Asia/Shanghai"},
 		Connection: "primary", Driver: "MariaDB", Prefix: "app_",
 	}, writers[0])
 	expected := writers[0]
@@ -77,7 +77,7 @@ func TestConfigEndpointInheritance(t *testing.T) {
 	require.Equal(t, expected, readers[0])
 	require.Equal(t, "reader:pass@tcp(second:3306)/read_db", readers[1].Dsn)
 	require.Equal(t, "latin1", readers[1].Charset)
-	require.Equal(t, "UTC", readers[1].Loc)
+	require.Equal(t, "UTC", readers[1].Timezone)
 }
 
 func TestConfigDSNAndConnectorInheritance(t *testing.T) {
@@ -98,17 +98,26 @@ func TestConfigDSNAndConnectorInheritance(t *testing.T) {
 
 func TestConfigTimezoneFallback(t *testing.T) {
 	for _, test := range []struct {
-		name, connection, app, want string
+		name, timezone, app, want string
 	}{
-		{"connection wins", "Asia/Shanghai", "Europe/Paris", "Asia/Shanghai"},
-		{"application fallback", "", "Europe/Paris", "Europe/Paris"},
-		{"UTC fallback", "", "", "UTC"},
+		{"connection timezone wins", "+08:00", "Asia/Shanghai", "+08:00"},
+		{"falls back to app.timezone", "", "Europe/Paris", "Europe/Paris"},
+		{"defaults to UTC", "", "", "UTC"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			configuration := configValues{values: map[string]any{
-				"database.connections.mysql.loc": test.connection, "app.timezone": test.app,
+				"app.timezone":                        test.app,
+				"database.connections.mysql.timezone": test.timezone,
+				"database.connections.mysql.read": []contracts.Config{
+					{}, {Timezone: "-05:00"}, {Timezone: "UTC"},
+				},
 			}}
-			require.Equal(t, test.want, NewConfig(configuration, "mysql").Writers()[0].Loc)
+			pool := NewMysql(configuration, nil, nil, "mysql").Pool()
+			require.Equal(t, test.want, NewConfig(configuration, "mysql").Writers()[0].Timezone)
+			require.Equal(t, test.want, pool.Writers[0].Timezone)
+			require.Equal(t, test.want, pool.Readers[0].Timezone)
+			require.Equal(t, "-05:00", pool.Readers[1].Timezone)
+			require.Equal(t, "UTC", pool.Readers[2].Timezone)
 		})
 	}
 }
@@ -137,7 +146,7 @@ func (s *ConfigTestSuite) SetupTest() {
 	for key, value := range map[string]any{
 		"dsn": "dsn", "host": "localhost", "port": 3306,
 		"database": "forge", "username": "root", "password": "123123",
-		"prefix": "goravel_", "charset": "utf8mb4", "loc": "UTC",
+		"prefix": "goravel_", "charset": "utf8mb4", "timezone": "UTC",
 	} {
 		s.values["database.connections.mysql."+key] = value
 	}
@@ -147,7 +156,7 @@ func (s *ConfigTestSuite) SetupTest() {
 func (s *ConfigTestSuite) expectedConfig() contracts.FullConfig {
 	endpoint := contracts.Config{Dsn: "dsn", Host: "localhost", Port: 3306, Database: "forge", Username: "root", Password: "123123"}
 	endpoint.Charset = "utf8mb4"
-	endpoint.Loc = "UTC"
+	endpoint.Timezone = "UTC"
 	return contracts.FullConfig{Config: endpoint, Connection: "mysql", Driver: Name, Prefix: "goravel_"}
 }
 
@@ -194,7 +203,7 @@ func (s *ConfigTestSuite) TestFillDefault() {
 			s.values["database.connections.mysql.no_lower_case"] = true
 			s.values["database.connections.mysql.name_replacer"] = strings.NewReplacer("a", "b")
 			if test.appTimezone {
-				s.values["database.connections.mysql.loc"] = ""
+				s.values["database.connections.mysql.timezone"] = ""
 				s.values["app.timezone"] = "UTC"
 			}
 			var expected []contracts.FullConfig
@@ -222,7 +231,7 @@ func (s *ConfigTestSuite) TestExplicitTableNames() {
 }
 
 func (s *ConfigTestSuite) TestFillDefaultPreservesEndpointValues() {
-	endpoint := contracts.Config{Dsn: "endpoint-dsn", Host: "endpoint-host", Port: 3307, Database: "endpoint-database", Username: "endpoint-user", Password: "endpoint-password", Charset: "latin1", Loc: "Europe/Paris"}
+	endpoint := contracts.Config{Dsn: "endpoint-dsn", Host: "endpoint-host", Port: 3307, Database: "endpoint-database", Username: "endpoint-user", Password: "endpoint-password", Charset: "latin1", Timezone: "Europe/Paris"}
 	expected := contracts.FullConfig{Config: endpoint, Connection: "mysql", Driver: Name, Prefix: "goravel_"}
 	s.Equal([]contracts.FullConfig{expected}, s.config.fillDefault([]contracts.Config{endpoint}))
 }
